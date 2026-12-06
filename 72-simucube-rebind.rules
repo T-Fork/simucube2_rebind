@@ -1,0 +1,4 @@
+# Start the rebind helper whenever a Simucube 2 Sport HID interface appears.
+# HID_ID is bus:vendor:product, zero-padded to 8 digits.
+# Other bases: add the product ID, e.g. 00000D60 (Pro), 00000D5F (Ultimate).
+ACTION=="add", SUBSYSTEM=="hid", ENV{HID_ID}=="0003:000016D0:00000D61", TAG+="systemd", ENV{SYSTEMD_WANTS}+="simucube-rebind@%k.service"

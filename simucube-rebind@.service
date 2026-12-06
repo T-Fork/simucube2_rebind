@@ -1,0 +1,6 @@
+[Unit]
+Description=Re-probe Simucube HID device %i so force feedback gets set up
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/simucube-rebind %i

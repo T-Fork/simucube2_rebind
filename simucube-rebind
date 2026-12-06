@@ -1,0 +1,66 @@
+#!/bin/bash
+# simucube-rebind <hid-device-id>   e.g. 0003:16D0:0D61.0019
+#
+# After a power-up the Simucube answers "Block Load Full" to the kernel's first
+# PID effect request, so hid-pidff gives up and the base shows up without force
+# feedback. Re-probing the device afterwards works. This script does exactly that:
+# if the device is bound to hid-generic and has no EV_FF capability, unbind it,
+# wait, and bind it again (up to $TRIES times).
+
+set -u
+id="${1:?usage: simucube-rebind <hid-device-id>}"
+dev="/sys/bus/hid/devices/$id"
+drv_dir="/sys/bus/hid/drivers/hid-generic"
+TRIES=3
+EV_FF_MASK=$((1 << 0x15))        # EV_FF = 0x15
+
+log() { logger -t simucube-rebind -- "$id: $*"; }
+
+# True if any input node of this HID device advertises force feedback.
+has_ff() {
+	local f ev
+	for f in "$dev"/input/input*/capabilities/ev; do
+		[ -r "$f" ] || continue
+		ev=$(<"$f")
+		ev=${ev##* }             # last word (the low 64 bits on 64-bit kernels)
+		(( 0x$ev & EV_FF_MASK )) && return 0
+	done
+	return 1
+}
+
+# Wait (max ~10 s) until the device is bound and its input node exists,
+# i.e. the first probe has finished, whichever way it went.
+for _ in $(seq 100); do
+	[ -e "$dev/driver" ] && compgen -G "$dev/input/input*" >/dev/null && break
+	sleep 0.1
+done
+
+if [ ! -e "$dev/driver" ]; then
+	log "no driver bound, nothing to do"
+	exit 0
+fi
+
+bound=$(basename "$(readlink -f "$dev/driver")")
+if [ "$bound" != "hid-generic" ]; then
+	log "bound to $bound, not hid-generic, leaving it alone"
+	exit 0
+fi
+
+for n in $(seq "$TRIES"); do
+	if has_ff; then
+		log "force feedback present"
+		exit 0
+	fi
+	log "no force feedback, rebinding (attempt $n/$TRIES)"
+	echo "$id" > "$drv_dir/unbind" || { log "unbind failed"; exit 1; }
+	sleep 1
+	echo "$id" > "$drv_dir/bind"   || { log "bind failed"; exit 1; }
+	sleep 1
+done
+
+if has_ff; then
+	log "force feedback present after rebind"
+	exit 0
+fi
+log "still no force feedback after $TRIES attempts, giving up"
+exit 1
